@@ -1377,7 +1377,10 @@ async function loadAptsFromSupabase() {
       return;
     }
 
-    window.DB.appointments = (data || []).map(row => ({
+    const clean = v => String(v ?? '').replace(/[<>"`]/g, '');
+    window.DB.appointments = (data || []).map(raw => Object.fromEntries(
+      Object.entries(raw).map(([k, v]) => [k, v === null ? v : clean(v)])
+    )).map(row => ({
       id:        row.appointment_id,
       uuid:      row.id,
       name:      row.full_name,
@@ -1413,9 +1416,7 @@ function getApts() { return window.DB.appointments; }
 // ================================================================
 async function saveApt(apt) {
   try {
-    console.log('Saving appointment:', apt);
-
-    const { data, error } = await supabaseClient
+    const { error } = await supabaseClient
       .from('appointments')
       .insert([{
         appointment_id:   apt.id,
@@ -1429,35 +1430,12 @@ async function saveApt(apt) {
         appointment_time: apt.time,
         notes:            apt.notes   || '',
         status:           'pending'
-      }])
-      .select();
+      }]);
 
     if (error) {
       console.error('Supabase Insert Error:', error);
       showToast('Error', 'Booking failed: ' + error.message, true);
       return false;
-    }
-
-    console.log('Insert successful:', data);
-
-    // Add to local store immediately
-    if (data && data.length > 0) {
-      const row = data[0];
-      window.DB.appointments.unshift({
-        id:        row.appointment_id,
-        uuid:      row.id,
-        name:      row.full_name,
-        phone:     row.phone,
-        email:     row.email    || '',
-        age:       row.age      || '',
-        service:   row.service,
-        doctor:    row.doctor   || 'Any Available Doctor',
-        date:      row.appointment_date,
-        time:      row.appointment_time,
-        notes:     row.notes    || '',
-        status:    row.status,
-        createdAt: row.created_at
-      });
     }
 
     return true;
@@ -1750,8 +1728,6 @@ function checkAppointmentStatus() {
   const el = document.getElementById('check-id');
   if (el) el.value = '';
   document.getElementById('status-result')?.classList.add('hidden');
-  // Load fresh data
-  loadAptsFromSupabase();
 }
 
 async function searchAppointment() {
@@ -1759,9 +1735,10 @@ async function searchAppointment() {
   const div = document.getElementById('status-result');
   if (!id) { showToast('Error', 'Please enter an appointment ID', true); return; }
 
-  await loadAptsFromSupabase();
-
-  const apt = getApts().find(a => (a.id || '').toUpperCase() === id);
+  const { data: row, error } = await supabaseClient.rpc('get_appointment_status', { p_id: id });
+  if (error) { showToast('Error', 'Could not check status. Try again.', true); return; }
+  const apt = row ? { id: row.appointment_id, status: row.status, service: row.service,
+    date: row.appointment_date, time: row.appointment_time, doctor: row.doctor } : null;
   div.classList.remove('hidden');
 
   const colors = {
@@ -1788,7 +1765,6 @@ async function searchAppointment() {
         </div>
       </div>
       <div class="space-y-1 text-xs sm:text-sm">
-        <p><span class="font-medium">Patient:</span> ${apt.name}</p>
         <p><span class="font-medium">Service:</span> ${apt.service}</p>
         <p><span class="font-medium">Date:</span> ${fmtDate(apt.date)} at ${apt.time}</p>
         <p><span class="font-medium">Doctor:</span> ${apt.doctor}</p>
@@ -1800,7 +1776,7 @@ async function searchAppointment() {
         <i class="fas fa-exclamation-triangle text-red-600 text-xl"></i>
         <div>
           <p class="font-bold text-gray-900 text-sm">Not Found</p>
-          <p class="text-xs text-gray-600">No appointment with ID: ${id}</p>
+          <p class="text-xs text-gray-600">Please check your appointment ID</p>
         </div>
       </div>`;
   }
@@ -2123,7 +2099,6 @@ document.getElementById('search-input')?.addEventListener('input', renderTable);
 // ================================================================
 
 document.addEventListener('DOMContentLoaded', () => {
-  loadAptsFromSupabase();
   loadGallery();
   loadTeam();
 });
