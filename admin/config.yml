@@ -1,6 +1,6 @@
 backend:
   name: github
-  repo: KamrazKhan/KamrazKhan-SMILE-GARDEN-WITH-ALL-CM   # change if your repo name is different
+  repo: KamrazKhan/KamrazKhan-SMILE-GARDEN-WITH-ALL-CMS  # change if your repo name is different
   branch: main
 
 media_folder: "images/uploads"
